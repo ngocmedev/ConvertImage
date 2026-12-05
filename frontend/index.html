@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Color Studio (Python Core) — Chuyển đổi, Công thức &amp; Phân đoạn ảnh màu</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Các vùng màu pastel nhẹ phía sau lớp kính mờ (không dùng gradient tối) -->
+  <div class="ambient-layer" aria-hidden="true">
+    <div class="ambient-blob blob-1"></div>
+    <div class="ambient-blob blob-2"></div>
+  </div>
+
+  <!-- Thanh tiêu đề nổi iOS Glass -->
+  <header class="glass-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <span class="dot dot-r"></span>
+          <span class="dot dot-g"></span>
+          <span class="dot dot-b"></span>
+        </div>
+        <div class="brand-text">
+          <h1>Color Studio</h1>
+          <p>Python FastAPI Core · RGB · CMY · CMYK · HSV</p>
+        </div>
+      </div>
+
+      <nav class="segmented-control main-tabs" role="tablist" aria-label="Chức năng chính">
+        <button class="seg-btn active" role="tab" aria-selected="true" data-tab="tab-analyze">
+          Chuyển đổi &amp; Công thức
+        </button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="tab-segment">
+          Phân đoạn RGB vs HSV
+        </button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="tab-batch">
+          So sánh tập ảnh
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <select id="sampleSelect" class="glass-select" aria-label="Chọn ảnh mẫu">
+          <option value="02_shadow_highlights.png" selected>Mẫu 2: Bóng đổ &amp; Chênh sáng</option>
+          <option value="01_uniform_lighting.png">Mẫu 1: Ánh sáng chuẩn</option>
+          <option value="03_color_cast.png">Mẫu 3: Ám màu ánh sáng</option>
+          <option value="04_cluttered_background.png">Mẫu 4: Nền phức tạp</option>
+          <option value="05_transparent_alpha.png">Mẫu 5: PNG trong suốt (Alpha=0)</option>
+        </select>
+        <label class="btn btn-primary" for="imageUploadInput">
+          <span>Tải ảnh lên</span>
+          <input id="imageUploadInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- Thanh trạng thái -->
+    <div id="statusBanner" class="status-pill" aria-live="polite">
+      <span class="status-dot"></span>
+      <span id="statusText">Đang kết nối Python FastAPI Backend...</span>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- TAB 1: CHUYỂN ĐỔI MÀU, THẺ CÔNG THỨC TƯƠNG TÁC & HISTOGRAM      -->
+    <!-- ================================================================ -->
+    <section id="tab-analyze" class="tab-panel active" role="tabpanel">
+      <div class="toolbar-card glass-card">
+        <div class="toolbar-group">
+          <span class="toolbar-label">Mô hình màu</span>
+          <div class="segmented-control" id="colorSpaceControl" role="group" aria-label="Chọn mô hình màu">
+            <button class="seg-btn active" data-space="rgb">RGB</button>
+            <button class="seg-btn" data-space="cmy">CMY</button>
+            <button class="seg-btn" data-space="cmyk">CMYK</button>
+            <button class="seg-btn" data-space="hsv">HSV</button>
+          </div>
+        </div>
+
+        <div class="toolbar-group">
+          <span class="toolbar-label">Hiển thị kênh</span>
+          <div class="segmented-control" id="channelViewModeControl" role="group" aria-label="Chế độ hiển thị kênh">
+            <button class="seg-btn active" data-mode="tint">Pha màu / Mực</button>
+            <button class="seg-btn" data-mode="grayscale">Mức xám</button>
+          </div>
+        </div>
+
+        <div class="toolbar-meta" id="imageMetaBadge">—</div>
+      </div>
+
+      <!-- Thẻ công thức toán học tương tác (Tự cập nhật khi đổi mô hình + Thay số theo điểm ảnh) -->
+      <div class="glass-card formula-card" id="formulaCard">
+        <div class="card-header compact">
+          <div>
+            <h2 id="formulaTitle">Công thức toán học: Mô hình RGB</h2>
+            <p class="subtitle" id="formulaSubtitle">Tự động cập nhật khi chuyển mô hình · Click vào bất kỳ điểm ảnh nào để xem mô phỏng thay số trực tiếp từ Python</p>
+          </div>
+          <span class="pill-badge accent" id="formulaModelBadge">RGB</span>
+        </div>
+        <div class="formula-grid">
+          <div class="formula-col" id="formulaEquations"></div>
+          <div class="formula-col substitution-col" id="formulaSubstitution"></div>
+        </div>
+      </div>
+
+      <div class="analyze-layout">
+        <!-- Cột trái: Ảnh gốc + Lưới tách kênh -->
+        <div class="analyze-left">
+          <div class="glass-card drop-zone" id="dropZone">
+            <div class="card-header">
+              <div>
+                <h2>Ảnh gốc &amp; Eyedropper (Click để thay số vào công thức)</h2>
+                <p class="subtitle">Click vào điểm ảnh để gọi API Python <code>/api/inspect-pixel</code> · Kéo thả tệp ảnh vào đây</p>
+              </div>
+              <span class="pill-badge" id="eyedropperCoord">x: —, y: —</span>
+            </div>
+            <div class="canvas-stage checkerboard">
+              <canvas id="originalCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div>
+                <h2 id="channelsTitle">Tách kênh mô hình RGB</h2>
+                <p class="subtitle">Ảnh kênh màu được tính toán thủ công trên Python Backend và trả về dạng PNG/Base64</p>
+              </div>
+              <span class="pill-badge" id="channelTimingBadge">— ms</span>
+            </div>
+            <div id="channelGrid" class="channel-grid"></div>
+          </div>
+        </div>
+
+        <!-- Cột phải: Ống hút màu 4 hệ + Histogram + Thống kê + Nhận định -->
+        <aside class="analyze-right">
+          <!-- Bộ kiểm tra điểm ảnh 4 hệ màu -->
+          <div class="glass-card">
+            <div class="card-header compact">
+              <h2>Soi điểm ảnh 4 hệ màu</h2>
+              <div class="swatch-inline">
+                <span id="eyeSwatch" class="color-swatch"></span>
+                <span id="eyeHex" class="mono-text">#------</span>
+              </div>
+            </div>
+            <div class="eyedropper-grid tabular">
+              <div class="eye-box">
+                <span class="eye-label">RGB</span>
+                <span id="eyeRgb" class="eye-val">—</span>
+              </div>
+              <div class="eye-box">
+                <span class="eye-label">CMY</span>
+                <span id="eyeCmy" class="eye-val">—</span>
+              </div>
+              <div class="eye-box">
+                <span class="eye-label">CMYK</span>
+                <span id="eyeCmyk" class="eye-val">—</span>
+              </div>
+              <div class="eye-box">
+                <span class="eye-label">HSV</span>
+                <span id="eyeHsv" class="eye-val">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Histogram vẽ thủ công bằng Canvas 2D -->
+          <div class="glass-card">
+            <div class="card-header compact">
+              <div>
+                <h2>Biểu đồ Histogram</h2>
+                <p class="subtitle">Đếm bins từ Python · Tự vẽ trên Canvas 2D · Di chuột xem tooltip</p>
+              </div>
+              <div class="segmented-control small" id="histScaleControl">
+                <button class="seg-btn active" data-scale="linear">Linear</button>
+                <button class="seg-btn" data-scale="log">Log</button>
+              </div>
+            </div>
+
+            <div id="histChannelToggles" class="chip-row"></div>
+
+            <div class="histogram-wrap">
+              <canvas id="histogramCanvas" width="440" height="210"></canvas>
+              <div id="histogramTooltip" class="hist-tooltip hidden"></div>
+            </div>
+          </div>
+
+          <!-- Bảng thống kê từng kênh -->
+          <div class="glass-card">
+            <div class="card-header compact">
+              <h2>Thống kê kênh màu (Python)</h2>
+              <span class="pill-badge" id="validPixelBadge">— px</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table tabular">
+                <thead>
+                  <tr>
+                    <th>Kênh</th>
+                    <th>Min</th>
+                    <th>Max</th>
+                    <th>Mean</th>
+                    <th>Median</th>
+                    <th>StdDev</th>
+                    <th>Entropy</th>
+                  </tr>
+                </thead>
+                <tbody id="statsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Nhận định tự động -->
+          <div class="glass-card">
+            <div class="card-header compact">
+              <h2>Nhận xét phân tích tự động</h2>
+            </div>
+            <div id="insightsList" class="insights-list"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2: PHÂN ĐOẠN THEO NGƯỠNG MÀU (RGB vs HSV)                     -->
+    <!-- ================================================================ -->
+    <section id="tab-segment" class="tab-panel" role="tabpanel">
+      <div class="toolbar-card glass-card">
+        <div class="toolbar-group">
+          <button id="segEyedropperBtn" class="btn btn-primary" type="button">
+            Chọn màu mục tiêu trên ảnh
+          </button>
+          <div class="swatch-inline">
+            <span id="segTargetSwatch" class="color-swatch"></span>
+            <span id="segTargetLabel" class="mono-text">Mặc định: Đỏ</span>
+          </div>
+        </div>
+
+        <div class="toolbar-group">
+          <span class="toolbar-label">Chế độ xem</span>
+          <div class="segmented-control" id="segDisplayModeControl">
+            <button class="seg-btn" data-mode="binary">Binary Mask</button>
+            <button class="seg-btn" data-mode="object">Áp Mask</button>
+            <button class="seg-btn active" data-mode="overlay">Overlay</button>
+          </div>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="loadSampleGtBtn" class="btn btn-secondary" type="button">
+            Nạp Ground Truth mẫu
+          </button>
+          <label class="btn btn-secondary" for="gtUploadInput">
+            <span>Tải Mask chuẩn (GT)</span>
+            <input id="gtUploadInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <button id="clearGtBtn" class="btn btn-ghost hidden" type="button">Xóa GT</button>
+        </div>
+      </div>
+
+      <!-- Dải công thức phân đoạn đang áp dụng -->
+      <div class="glass-card seg-formula-card" id="segFormulaCard"></div>
+
+      <!-- Hàng trên: Ảnh gốc (Click chọn màu mẫu) + Bản đồ sai khác (Diff Map) -->
+      <div class="seg-top-grid">
+        <div class="glass-card">
+          <div class="card-header compact">
+            <div>
+              <h2>Ảnh gốc (Click chọn màu mẫu)</h2>
+              <p class="subtitle">Click vào đối tượng để Python tự gợi ý bộ ngưỡng RGB và HSV tương đương</p>
+            </div>
+            <span class="pill-badge" id="segPickHint">Sẵn sàng</span>
+          </div>
+          <div class="canvas-stage checkerboard clickable-stage">
+            <canvas id="segSourceCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header compact">
+            <div>
+              <h2>Bản đồ sai khác (Diff Map)</h2>
+              <p class="subtitle">So sánh trực quan vùng chọn giữa RGB và HSV</p>
+            </div>
+            <div class="diff-legend">
+              <span><i class="leg-dot leg-both"></i>Cả hai</span>
+              <span><i class="leg-dot leg-rgb"></i>Chỉ RGB</span>
+              <span><i class="leg-dot leg-hsv"></i>Chỉ HSV</span>
+            </div>
+          </div>
+          <div class="canvas-stage checkerboard">
+            <img id="segDiffImg" alt="Diff Map RGB vs HSV" class="result-img" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Dải chỉ số so sánh tức thời -->
+      <div class="glass-card metrics-strip tabular" id="segMetricsStrip"></div>
+
+      <!-- Thẻ phân đoạn song song RGB và HSV -->
+      <div class="seg-compare-grid">
+        <!-- Thẻ RGB -->
+        <div class="glass-card">
+          <div class="card-header compact">
+            <div>
+              <h2>Phân đoạn không gian RGB (Box Threshold)</h2>
+              <p class="subtitle">Sắc độ và cường độ sáng trộn lẫn — dễ mất vùng bóng đổ hoặc nhiễu nền</p>
+            </div>
+            <span class="pill-badge" id="rgbTimeBadge">— ms</span>
+          </div>
+
+          <div class="canvas-stage checkerboard">
+            <img id="segRgbImg" alt="Kết quả phân đoạn RGB" class="result-img" />
+          </div>
+
+          <div class="slider-panel tabular">
+            <div class="slider-row">
+              <label>R Min <strong id="valRMin">150</strong></label>
+              <input type="range" id="rMin" min="0" max="255" value="150" />
+              <label>R Max <strong id="valRMax">255</strong></label>
+              <input type="range" id="rMax" min="0" max="255" value="255" />
+            </div>
+            <div class="slider-row">
+              <label>G Min <strong id="valGMin">0</strong></label>
+              <input type="range" id="gMin" min="0" max="255" value="0" />
+              <label>G Max <strong id="valGMax">85</strong></label>
+              <input type="range" id="gMax" min="0" max="255" value="85" />
+            </div>
+            <div class="slider-row">
+              <label>B Min <strong id="valBMin">0</strong></label>
+              <input type="range" id="bMin" min="0" max="255" value="0" />
+              <label>B Max <strong id="valBMax">95</strong></label>
+              <input type="range" id="bMax" min="0" max="255" value="95" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Thẻ HSV -->
+        <div class="glass-card">
+          <div class="card-header compact">
+            <div>
+              <h2>Phân đoạn không gian HSV (Circular Hue)</h2>
+              <p class="subtitle">Tách biệt sắc độ H khỏi độ sáng V — hỗ trợ vòng tròn 0°/360° cho màu đỏ</p>
+            </div>
+            <span class="pill-badge" id="hsvTimeBadge">— ms</span>
+          </div>
+
+          <div class="canvas-stage checkerboard">
+            <img id="segHsvImg" alt="Kết quả phân đoạn HSV" class="result-img" />
+          </div>
+
+          <div class="slider-panel tabular">
+            <div class="hue-bar-wrap">
+              <div class="hue-bar"></div>
+              <span id="hueWrapBadge" class="pill-badge small accent">Wrap 0°/360° (Đỏ)</span>
+            </div>
+            <div class="slider-row">
+              <label>H Min <strong id="valHMin">342°</strong></label>
+              <input type="range" id="hMin" min="0" max="359" value="342" />
+              <label>H Max <strong id="valHMax">18°</strong></label>
+              <input type="range" id="hMax" min="0" max="359" value="18" />
+            </div>
+            <div class="slider-row">
+              <label>S Min <strong id="valSMin">40%</strong></label>
+              <input type="range" id="sMin" min="0" max="100" value="40" />
+              <label>S Max <strong id="valSMax">100%</strong></label>
+              <input type="range" id="sMax" min="0" max="100" value="100" />
+            </div>
+            <div class="slider-row">
+              <label>V Min <strong id="valVMin">18%</strong></label>
+              <input type="range" id="vMin" min="0" max="100" value="18" />
+              <label>V Max <strong id="valVMax">100%</strong></label>
+              <input type="range" id="vMax" min="0" max="100" value="100" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 3: ĐÁNH GIÁ & SO SÁNH HÀNG LOẠT TRÊN TẬP ẢNH                 -->
+    <!-- ================================================================ -->
+    <section id="tab-batch" class="tab-panel" role="tabpanel">
+      <div class="toolbar-card glass-card">
+        <div class="toolbar-group">
+          <button id="loadSampleBatchBtn" class="btn btn-primary" type="button">
+            Nạp bộ 5 ảnh mẫu chuẩn
+          </button>
+          <label class="btn btn-secondary" for="batchUploadInput">
+            <span>Tải nhiều ảnh lên</span>
+            <input id="batchUploadInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+          </label>
+          <button id="runBatchBtn" class="btn btn-secondary" type="button">
+            Chạy lại với ngưỡng hiện tại
+          </button>
+        </div>
+
+        <div class="toolbar-group">
+          <div class="segmented-control small" id="batchDisplayModeControl">
+            <button class="seg-btn active" data-mode="binary">Binary Mask</button>
+            <button class="seg-btn" data-mode="overlay">Overlay</button>
+          </div>
+          <button id="exportCsvBtn" class="btn btn-secondary" type="button">Xuất CSV</button>
+          <button id="exportJsonBtn" class="btn btn-secondary" type="button">Xuất JSON</button>
+        </div>
+      </div>
+
+      <div class="glass-card batch-threshold-bar">
+        <div class="threshold-summary tabular" id="batchThresholdSummary">
+          Đang dùng bộ ngưỡng đồng bộ từ Tab 2 (Phân đoạn RGB vs HSV)
+        </div>
+        <span class="pill-badge" id="batchProgressBadge">Chưa chạy</span>
+      </div>
+
+      <!-- Bảng tóm tắt chỉ số định lượng -->
+      <div class="glass-card">
+        <div class="card-header compact">
+          <div>
+            <h2>Bảng tổng hợp định lượng trên tập ảnh (Python Backend)</h2>
+            <p class="subtitle">So sánh % Foreground, Cross-IoU, tỷ lệ nhiễu rời rạc (8 hướng), thời gian thực thi (perf_counter ms) và GT IoU/Dice</p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table tabular">
+            <thead>
+              <tr>
+                <th>Ảnh thử nghiệm</th>
+                <th>% FG (RGB)</th>
+                <th>% FG (HSV)</th>
+                <th>Cross-IoU</th>
+                <th>Nhiễu RGB (%)</th>
+                <th>Nhiễu HSV (%)</th>
+                <th>RGB (ms)</th>
+                <th>HSV (ms)</th>
+                <th>GT IoU / Dice</th>
+              </tr>
+            </thead>
+            <tbody id="batchTableBody">
+              <tr>
+                <td colspan="9" class="empty-cell">Nhấn "Nạp bộ 5 ảnh mẫu chuẩn" hoặc tải nhiều ảnh lên để gửi tới Python xử lý hàng loạt.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Ma trận so sánh trực quan -->
+      <div class="glass-card">
+        <div class="card-header compact">
+          <div>
+            <h2>Ma trận trực quan hóa so sánh</h2>
+            <p class="subtitle">Mỗi hàng hiển thị song song: [ Ảnh gốc ] · [ Mask RGB ] · [ Mask HSV ] · [ Diff Map ]</p>
+          </div>
+          <div class="diff-legend">
+            <span><i class="leg-dot leg-both"></i>Cả hai</span>
+            <span><i class="leg-dot leg-rgb"></i>Chỉ RGB</span>
+            <span><i class="leg-dot leg-hsv"></i>Chỉ HSV</span>
+          </div>
+        </div>
+        <div id="batchMatrix" class="batch-matrix"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
+
