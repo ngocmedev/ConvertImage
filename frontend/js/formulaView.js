@@ -4,6 +4,7 @@
  * cùng phần hiển thị công thức phân đoạn RGB & HSV trực tiếp (Tab 2).
  */
 
+// Bảng định nghĩa công thức tổng quát cho từng mô hình màu (hiển thị ở cột trái Thẻ Công Thức)
 const MODEL_FORMULAS = {
   rgb: {
     title: 'Công thức toán học: Mô hình RGB (Hệ màu cộng)',
@@ -62,6 +63,7 @@ export class FormulaView {
     this.lastPixel = null;
   }
 
+  // Cập nhật cột trái (hệ phương trình) khi đổi mô hình và vẽ lại cột phải (thế số)
   renderModel(model, pixelDetail = this.lastPixel) {
     this.currentModel = model;
     if (pixelDetail) this.lastPixel = pixelDetail;
@@ -79,11 +81,13 @@ export class FormulaView {
     this._renderSubstitution();
   }
 
+  // Lưu dữ liệu pixel vừa soi từ Python và cập nhật ngay cột Thay số trực tiếp
   updatePixel(pixelDetail) {
     this.lastPixel = pixelDetail;
     this._renderSubstitution();
   }
 
+  // Điền số liệu của điểm ảnh gần nhất vào 3 bước tính toán tương ứng với mô hình đang chọn
   _renderSubstitution() {
     const p = this.lastPixel;
     if (!p) {
@@ -159,6 +163,7 @@ export class FormulaView {
     `;
   }
 
+  // Hiển thị biểu thức điều kiện ngưỡng RGB và HSV (tự đổi ký hiệu khi Hue quay vòng 0°/360°) ở Tab 2
   renderSegmentationFormulas(rgbBounds, hsvBounds) {
     const isWrap = hsvBounds.hMin > hsvBounds.hMax;
     const hueCond = isWrap

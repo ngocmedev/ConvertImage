@@ -4,6 +4,7 @@
  * và đọc chính xác tọa độ điểm ảnh (R, G, B, A) cho công cụ ống hút màu (Eyedropper).
  */
 
+// Tải chuỗi ảnh Base64 từ Python rồi vẽ lên Canvas theo đúng kích thước gốc (naturalWidth × naturalHeight)
 export async function drawDataUrlToCanvas(canvas, dataUrl) {
   const img = await new Promise((resolve, reject) => {
     const el = new Image();
@@ -20,6 +21,7 @@ export async function drawDataUrlToCanvas(canvas, dataUrl) {
   return { width: canvas.width, height: canvas.height };
 }
 
+// Dựng lưới thẻ hiển thị các kênh màu tách riêng trả về từ /api/convert
 export function renderBase64ChannelGrid(container, channels) {
   container.innerHTML = '';
   for (const ch of channels) {
@@ -47,6 +49,7 @@ export function renderBase64ChannelGrid(container, channels) {
   }
 }
 
+// Quy đổi tọa độ click chuột trên màn hình sang tọa độ pixel thực (x, y) và đọc (R, G, B, A)
 export function readCanvasPixelAtEvent(canvas, event) {
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0 || canvas.width === 0) return null;

@@ -57,10 +57,21 @@
   </header>
 
   <main class="app-main">
-    <!-- Thanh trạng thái -->
-    <div id="statusBanner" class="status-pill" aria-live="polite">
-      <span class="status-dot"></span>
-      <span id="statusText">Đang kết nối Python FastAPI Backend...</span>
+    <!-- Thanh trạng thái & Thanh tiến trình tải/xử lý ảnh -->
+    <div class="status-row">
+      <div id="statusBanner" class="status-pill" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="statusText">Đang kết nối Python FastAPI Backend...</span>
+      </div>
+      <div id="uploadProgressWrap" class="progress-card hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-head">
+          <span id="uploadProgressLabel">Đang nạp ảnh...</span>
+          <strong id="uploadProgressPct" class="mono-text">0%</strong>
+        </div>
+        <div class="progress-track">
+          <div id="uploadProgressFill" class="progress-fill"></div>
+        </div>
+      </div>
     </div>
 
     <!-- ================================================================ -->
@@ -118,6 +129,8 @@
             <div class="canvas-stage checkerboard">
               <canvas id="originalCanvas"></canvas>
             </div>
+            <!-- Lưới thông tin chi tiết ảnh (Kích thước, độ sâu bit, định dạng, dung lượng, kênh Alpha) -->
+            <div id="imageInfoGrid" class="image-info-grid tabular"></div>
           </div>
 
           <div class="glass-card">

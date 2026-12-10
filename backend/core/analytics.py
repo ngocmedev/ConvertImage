@@ -23,6 +23,7 @@ def compute_channel_stats(bins: List[int], total_pixels: int) -> Dict[str, float
             "entropy": 0.0,
         }
 
+    # Vòng lặp 1 (O(K)): tìm Min, Max và tổng có trọng số để tính giá trị trung bình (Mean)
     min_val = -1
     max_val = 0
     weighted_sum = 0.0
@@ -38,6 +39,7 @@ def compute_channel_stats(bins: List[int], total_pixels: int) -> Dict[str, float
         min_val = 0
     mean = weighted_sum / total_pixels
 
+    # Vòng lặp 2 (O(K)): tính phương sai (StdDev), Shannon Entropy và tìm Trung vị (Median) qua CDF
     variance_sum = 0.0
     entropy = 0.0
     cumulative = 0
@@ -51,9 +53,11 @@ def compute_channel_stats(bins: List[int], total_pixels: int) -> Dict[str, float
         diff = k - mean
         variance_sum += diff * diff * count
 
+        # Công thức Shannon Entropy: E = -Σ p * log2(p) đo độ phong phú thông tin (đơn vị: bit)
         p = count / total_pixels
         entropy -= p * math.log2(p)
 
+        # Cộng dồn tần suất (CDF): tại mức k đầu tiên đạt >= N/2 chính là Trung vị
         cumulative += count
         if not median_found and cumulative >= half:
             median = k
@@ -72,6 +76,7 @@ def compute_channel_stats(bins: List[int], total_pixels: int) -> Dict[str, float
 
 
 def get_hue_color_name(hue_deg: int) -> str:
+    """Ánh xạ góc sắc độ Hue (0°..359°) sang tên nhóm màu tiếng Việt tương ứng."""
     h = hue_deg % 360
     if h < 15 or h >= 345:
         return "Đỏ"

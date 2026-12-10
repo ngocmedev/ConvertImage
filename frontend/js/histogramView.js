@@ -4,6 +4,7 @@
  * Không dùng thư viện vẽ biểu đồ ngoài (không Chart.js / matplotlib).
  */
 
+// Cấu hình nhãn, màu nét vẽ, màu nền phủ và đơn vị cho từng kênh trong 4 không gian màu
 const CHANNEL_META = {
   rgb: [
     { key: 'r', label: 'Red', color: '#FF3B30', fill: 'rgba(255, 59, 48, 0.24)', unit: '' },
@@ -29,6 +30,7 @@ const CHANNEL_META = {
   ],
 };
 
+// Chuyển góc sắc độ Hue (0°..359°) sang màu CSS rgb(...) để tô từng cột quang phổ trên biểu đồ Hue
 function hueToCss(h) {
   const hh = ((h % 360) + 360) % 360;
   const c = 0.92 * 0.92;
@@ -60,6 +62,7 @@ export class HistogramView {
     this._bindEvents();
   }
 
+  // Gắn sự kiện di chuột trên Canvas để tính tỉ lệ vị trí ngang (hoverRatio) và hiện tooltip
   _bindEvents() {
     this.canvas.addEventListener('mousemove', (e) => {
       const rect = this.canvas.getBoundingClientRect();
@@ -81,6 +84,7 @@ export class HistogramView {
     });
   }
 
+  // Nạp dữ liệu bins mới từ Python và đồng bộ lại các chip chọn kênh nếu đổi không gian màu
   setData(histData, colorSpace) {
     this.histData = histData;
     if (this.colorSpace !== colorSpace) {
@@ -91,6 +95,7 @@ export class HistogramView {
     this.render();
   }
 
+  // Chuyển sang không gian màu mới, đặt lại tập kênh mặc định và vẽ lại chip + biểu đồ
   setColorSpace(colorSpace) {
     this.colorSpace = colorSpace;
     this._resetDefaultChannels();
@@ -98,11 +103,13 @@ export class HistogramView {
     this.render();
   }
 
+  // Đổi thang đo trục tung giữa 'linear' (giá trị thật) và 'log' (ln(1 + count))
   setScaleMode(mode) {
     this.scaleMode = mode;
     this.render();
   }
 
+  // Chọn sẵn các kênh hiển thị mặc định cho từng hệ màu (HSV tách riêng Hue vì khác đơn vị độ/%)
   _resetDefaultChannels() {
     if (this.colorSpace === 'rgb') this.activeChannels = new Set(['r', 'g', 'b']);
     else if (this.colorSpace === 'cmy') this.activeChannels = new Set(['c', 'm', 'y']);
@@ -110,6 +117,7 @@ export class HistogramView {
     else this.activeChannels = new Set(['h']);
   }
 
+  // Dựng các nút chip bật/tắt kênh màu phía trên biểu đồ (giữ tối thiểu 1 kênh luôn bật)
   _renderToggles() {
     const defs = CHANNEL_META[this.colorSpace] || [];
     this.togglesEl.innerHTML = '';
@@ -142,7 +150,9 @@ export class HistogramView {
     }
   }
 
+  // Vẽ toàn bộ biểu đồ Histogram trên Canvas 2D (hỗ trợ DPI cao, thang Linear/Log, cột màu Hue và tooltip)
   render() {
+    // [Bước 1] Cân chỉnh độ phân giải Canvas theo devicePixelRatio để nét vẽ sắc nét trên màn hình Retina/4K
     const dpr = window.devicePixelRatio || 1;
     const cssW = this.canvas.clientWidth || 440;
     const cssH = this.canvas.clientHeight || 210;
@@ -160,6 +170,7 @@ export class HistogramView {
     const plotW = cssW - left - right;
     const plotH = cssH - top - bottom;
 
+    // [Bước 2] Vẽ 5 đường lưới ngang mờ làm mốc tham chiếu trục tung
     ctx.strokeStyle = 'rgba(29, 29, 31, 0.08)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
@@ -182,6 +193,7 @@ export class HistogramView {
       return;
     }
 
+    // [Bước 3] Áp dụng thang Linear hoặc Log ln(1 + c) và tìm đỉnh globalMax để co giãn chiều cao trục tung
     let globalMax = 0;
     const series = defs.map((def) => {
       const raw = spaceBins[def.key];
@@ -193,6 +205,7 @@ export class HistogramView {
 
     const binCount = series[0].raw.length;
 
+    // [Bước 4] Vẽ dữ liệu: nếu là kênh Hue vẽ 360 cột quang phổ, các kênh khác vẽ đường cong tô nền bán trong suốt
     if (this.colorSpace === 'hsv' && defs.length === 1 && defs[0].key === 'h') {
       const vals = series[0].values;
       const barW = Math.max(1, plotW / 360);
@@ -231,6 +244,7 @@ export class HistogramView {
       }
     }
 
+    // [Bước 5] Vẽ nhãn giá trị cho trục tung (số lượng pixel) và trục hoành (5 mốc 0%, 25%, 50%, 75%, 100%)
     ctx.fillStyle = '#6E6E73';
     ctx.font = '10.5px -apple-system, sans-serif';
     ctx.textAlign = 'right';
@@ -250,6 +264,7 @@ export class HistogramView {
       ctx.fillText(`${t}${unit}`, left + (t / maxTick) * plotW, top + plotH + 7);
     }
 
+    // [Bước 6] Khi di chuột: vẽ đường dóng nét đứt dọc và cập nhật tooltip số lượng + tỉ lệ % tại mức binIdx
     if (this.hoverRatio !== null) {
       const binIdx = Math.min(binCount - 1, Math.max(0, Math.round(this.hoverRatio * (binCount - 1))));
       const hx = left + (binIdx / (binCount - 1)) * plotW;
@@ -277,6 +292,7 @@ export class HistogramView {
     ctx.restore();
   }
 
+  // Định dạng rút gọn số lượng pixel trên trục tung (vd: 1500 -> 1.5k, 1200000 -> 1.2M)
   _fmt(n) {
     if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
     if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;

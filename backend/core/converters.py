@@ -1,5 +1,4 @@
 """
-converters.py
 Chuyển đổi không gian màu 100% thuần toán học bằng các phép toán số học cơ bản:
 RGB -> Luma (BT.601), CMY, CMYK (kèm TAC%), HSV và HSV -> RGB (để hiển thị kênh Hue).
 Không sử dụng cv2.cvtColor, PIL.Image.convert('HSV'/'CMYK') hay skimage.
@@ -12,11 +11,13 @@ import numpy as np
 
 def rgb_to_luma_array(r: np.ndarray, g: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Độ sáng Luma chuẩn ITU-R BT.601: Y = round(0.299R + 0.587G + 0.114B)."""
+    # Trọng số 0.587 lớn nhất vì mắt người nhạy cảm nhất với màu xanh lá, kế đến đỏ (0.299) và xanh dương (0.114)
     return np.rint(0.299 * r + 0.587 * g + 0.114 * b).astype(np.uint8)
 
 
 def rgb_to_cmy_array(r: np.ndarray, g: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Chuyển RGB (0..255) -> CMY (0..1): C = 1 - R', M = 1 - G', Y = 1 - B'."""
+    # Ép sang float64 trước khi chia 255 để tránh mất phần thập phân của kiểu uint8
     rn = r.astype(np.float64) / 255.0
     gn = g.astype(np.float64) / 255.0
     bn = b.astype(np.float64) / 255.0
@@ -34,19 +35,23 @@ def rgb_to_cmyk_array(
     gn = g.astype(np.float64) / 255.0
     bn = b.astype(np.float64) / 255.0
 
+    # Tìm giá trị lớn nhất tại từng pixel để tách thành phần đen chung K = 1 - max(R', G', B')
     c_max = np.maximum(np.maximum(rn, gn), bn)
     k = 1.0 - c_max
     denom = 1.0 - k
 
+    # Khởi tạo sẵn C, M, Y = 0; các điểm màu đen thuần (K = 1) sẽ tự động giữ nguyên 0
     c = np.zeros_like(rn)
     m = np.zeros_like(gn)
     y = np.zeros_like(bn)
 
+    # Chỉ thực hiện phép chia tại vùng không phải đen thuần (denom > 1e-12) để tránh lỗi chia cho 0 (NaN)
     non_black = denom > 1e-12
     c[non_black] = (1.0 - rn[non_black] - k[non_black]) / denom[non_black]
     m[non_black] = (1.0 - gn[non_black] - k[non_black]) / denom[non_black]
     y[non_black] = (1.0 - bn[non_black] - k[non_black]) / denom[non_black]
 
+    # TAC (Total Area Coverage): tổng lượng mực in của cả 4 bản kẽm (tối đa 400%, cảnh báo nếu > 300%)
     tac = (c + m + y + k) * 100.0
     return c, m, y, k, tac
 
@@ -69,15 +74,16 @@ def rgb_to_hsv_array(
     # Độ sáng (Value)
     v = c_max
 
-    # Độ bão hòa (Saturation)
+    # Độ bão hòa (Saturation): bằng 0 nếu điểm ảnh đen thuần (c_max == 0), ngược lại = delta / c_max
     s = np.zeros_like(c_max)
     nz_max = c_max > 1e-12
     s[nz_max] = delta[nz_max] / c_max[nz_max]
 
-    # Sắc độ (Hue)
+    # Sắc độ (Hue): chỉ tính khi delta > 0 (màu xám/trắng/đen có delta == 0 giữ nguyên H = 0°)
     h = np.zeros_like(c_max)
     nz_delta = delta > 1e-12
 
+    # Chia 3 mặt nạ loại trừ lẫn nhau tương ứng với 3 nhánh Cmax == R', G' hoặc B'
     mask_r = nz_delta & (c_max == rn)
     mask_g = nz_delta & (~mask_r) & (c_max == gn)
     mask_b = nz_delta & (~mask_r) & (~mask_g)
@@ -85,6 +91,7 @@ def rgb_to_hsv_array(
     h[mask_r] = 60.0 * (((gn[mask_r] - bn[mask_r]) / delta[mask_r]) % 6.0)
     h[mask_g] = 60.0 * (((bn[mask_g] - rn[mask_g]) / delta[mask_g]) + 2.0)
     h[mask_b] = 60.0 * (((rn[mask_b] - gn[mask_b]) / delta[mask_b]) + 4.0)
+    # Chuẩn hóa chắc chắn góc Hue vào đoạn [0°, 360°)
     h = np.mod(h, 360.0)
 
     return h, s, v
@@ -97,6 +104,7 @@ def hsv_to_rgb_array(
     Chuyển HSV (H trong [0, 360), S trong [0, 1], V trong [0, 1]) -> RGB uint8 (0..255).
     Dùng để trực quan hóa bản đồ màu của kênh Hue (với S=1, V=1).
     """
+    # Quy đổi góc Hue về [0, 360) và tính các đại lượng trung gian C (Chroma), X, m
     hh = np.mod(h, 360.0)
     c = v * s
     x = c * (1.0 - np.abs(np.mod(hh / 60.0, 2.0) - 1.0))
@@ -106,6 +114,7 @@ def hsv_to_rgb_array(
     gp = np.zeros_like(hh)
     bp = np.zeros_like(hh)
 
+    # Phân 6 cung góc 60° trên bánh xe màu để ánh xạ (R', G', B')
     s0 = (hh >= 0.0) & (hh < 60.0)
     s1 = (hh >= 60.0) & (hh < 120.0)
     s2 = (hh >= 120.0) & (hh < 180.0)
@@ -120,6 +129,7 @@ def hsv_to_rgb_array(
     rp[s4], gp[s4], bp[s4] = x[s4], 0.0, c[s4]
     rp[s5], gp[s5], bp[s5] = c[s5], 0.0, x[s5]
 
+    # Cộng phần bù độ sáng m, nhân 255, kẹp biên [0, 255] và làm tròn sang uint8
     r = np.rint(np.clip((rp + m) * 255.0, 0.0, 255.0)).astype(np.uint8)
     g = np.rint(np.clip((gp + m) * 255.0, 0.0, 255.0)).astype(np.uint8)
     b = np.rint(np.clip((bp + m) * 255.0, 0.0, 255.0)).astype(np.uint8)
@@ -266,6 +276,7 @@ def inspect_pixel_detailed(r: int, g: int, b: int, a: int = 255) -> Dict:
 
 
 def _pack_rgba(r: np.ndarray, g: np.ndarray, b: np.ndarray, a: np.ndarray) -> np.ndarray:
+    """Gộp 4 mảng đơn kênh R, G, B, A thành mảng ảnh RGBA (H, W, 4), đưa pixel trong suốt về 0."""
     out = np.zeros((r.shape[0], r.shape[1], 4), dtype=np.uint8)
     valid = a > 0
     out[:, :, 0] = np.where(valid, r, 0)

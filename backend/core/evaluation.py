@@ -16,6 +16,7 @@ from .converters import rgb_to_luma_array
 
 
 def compute_foreground_ratio(fg_count: int, valid_count: int) -> float:
+    """Tính tỉ lệ phần trăm diện tích vùng đối tượng (foreground) trên tổng số pixel hợp lệ."""
     if not valid_count or valid_count <= 0:
         return 0.0
     return round((fg_count / valid_count) * 100.0, 2)
@@ -24,10 +25,12 @@ def compute_foreground_ratio(fg_count: int, valid_count: int) -> float:
 def compute_cross_iou(
     mask_rgb: np.ndarray, mask_hsv: np.ndarray, rgba: Optional[np.ndarray] = None
 ) -> Dict:
+    """Tính chỉ số đồng thuận Cross-IoU = |RGB ∩ HSV| / |RGB ∪ HSV| giữa hai mặt nạ."""
     valid = (rgba[:, :, 3] > 0) if rgba is not None else np.ones_like(mask_rgb, dtype=bool)
     a = (mask_rgb == 255) & valid
     b = (mask_hsv == 255) & valid
 
+    # Giao (cả hai cùng chọn), chỉ RGB chọn, chỉ HSV chọn và Hợp
     intersection = int(np.sum(a & b))
     only_rgb = int(np.sum(a & ~b))
     only_hsv = int(np.sum(~a & b))
@@ -44,6 +47,7 @@ def compute_cross_iou(
 
 
 def rgba_to_binary_mask(rgba: np.ndarray) -> np.ndarray:
+    """Chuyển ảnh mặt nạ chuẩn (GT) sang mask nhị phân 255/0 dựa theo ngưỡng độ sáng Luma >= 128."""
     valid = rgba[:, :, 3] > 0
     luma = rgb_to_luma_array(rgba[:, :, 0], rgba[:, :, 1], rgba[:, :, 2])
     return np.where(valid & (luma >= 128), 255, 0).astype(np.uint8)
@@ -52,10 +56,12 @@ def rgba_to_binary_mask(rgba: np.ndarray) -> np.ndarray:
 def compute_ground_truth_metrics(
     pred_mask: np.ndarray, gt_mask: np.ndarray, rgba: Optional[np.ndarray] = None
 ) -> Dict:
+    """Đối chiếu mặt nạ dự đoán với mặt nạ chuẩn GT để tính TP, FP, FN, TN và IoU, Dice, Precision, Recall."""
     valid = (rgba[:, :, 3] > 0) if rgba is not None else np.ones_like(pred_mask, dtype=bool)
     pred = (pred_mask == 255) & valid
     truth = (gt_mask >= 128) & valid
 
+    # Bảng nhầm lẫn cấp điểm ảnh: TP (đúng đối tượng), FP (nhận nhầm nền), FN (bỏ sót đối tượng), TN (đúng nền)
     tp = int(np.sum(pred & truth))
     fp = int(np.sum(pred & ~truth))
     fn = int(np.sum(~pred & truth))
@@ -88,12 +94,15 @@ def compute_isolated_noise_ratio(mask: np.ndarray) -> Dict:
     if fg_count == 0:
         return {"isolatedCount": 0, "fgCount": 0, "ratioPercent": 0.0}
 
+    # Đệm viền 1 pixel bằng 0 bao quanh ảnh để dịch 8 hướng không bị lỗi vượt biên
     padded = np.pad(fg, pad_width=1, mode="constant", constant_values=0)
+    # Cộng 8 góc dịch chuyển (trên-trái, trên, trên-phải, trái, phải, dưới-trái, dưới, dưới-phải)
     neighbors = (
         padded[:-2, :-2] + padded[:-2, 1:-1] + padded[:-2, 2:]
         + padded[1:-1, :-2]                  + padded[1:-1, 2:]
         + padded[2:, :-2] + padded[2:, 1:-1] + padded[2:, 2:]
     )
+    # Điểm foreground có ít hơn 2 láng giềng xung quanh được coi là điểm nhiễu rời rạc
     isolated_count = int(np.sum((fg == 1) & (neighbors < 2)))
     return {
         "isolatedCount": isolated_count,

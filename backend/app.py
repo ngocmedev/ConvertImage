@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+# Tự động thêm thư mục gốc dự án vào sys.path để chạy trực tiếp `python backend\app.py` không lỗi import
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
@@ -36,7 +37,9 @@ from backend.core.evaluation import (
 from backend.core.histogram import compute_histograms
 from backend.core.image_io import (
     decode_image_bytes,
+    decode_image_bytes_with_meta,
     decode_image_path,
+    decode_image_path_with_meta,
     encode_rgba_to_base64_png,
 )
 from backend.core.segmentation import (
@@ -98,6 +101,7 @@ app.add_middleware(
 
 
 def _resolve_sample_path(sample_name: str) -> Path:
+    """Lấy đường dẫn an toàn tới ảnh mẫu trong sample-dataset/ (chặn đường dẫn kiểu ../)."""
     safe_name = Path(sample_name).name
     path = SAMPLE_DIR / safe_name
     if not path.is_file():
@@ -105,9 +109,25 @@ def _resolve_sample_path(sample_name: str) -> Path:
     return path
 
 
+async def _load_rgba_with_meta_from_request(
+    file: Optional[UploadFile], sample_name: Optional[str]
+):
+    """Đọc ảnh đầu vào kèm metadata kỹ thuật (độ sâu bit, định dạng, dung lượng, tỉ lệ)."""
+    if file is not None:
+        raw_bytes = await file.read()
+        rgba, meta = decode_image_bytes_with_meta(raw_bytes)
+        return rgba, (file.filename or "uploaded.png"), meta
+    if sample_name:
+        path = _resolve_sample_path(sample_name)
+        rgba, meta = decode_image_path_with_meta(path)
+        return rgba, path.name, meta
+    raise HTTPException(status_code=400, detail="Cần cung cấp tệp ảnh hoặc tên ảnh mẫu.")
+
+
 async def _load_rgba_from_request(
     file: Optional[UploadFile], sample_name: Optional[str]
 ):
+    """Đọc ảnh đầu vào (ưu tiên tệp upload, sau đó tới tên ảnh mẫu) thành mảng RGBA và tên tệp."""
     if file is not None:
         raw_bytes = await file.read()
         return decode_image_bytes(raw_bytes), (file.filename or "uploaded.png")
@@ -118,6 +138,7 @@ async def _load_rgba_from_request(
 
 
 class InspectPixelRequest(BaseModel):
+    """Dữ liệu JSON đầu vào cho API soi chi tiết 1 điểm ảnh."""
     r: int
     g: int
     b: int
@@ -133,12 +154,13 @@ async def api_convert(
     model: str = Form("rgb"),
     view_mode: str = Form("tint"),
 ):
+    """API Tab 1: Chuyển đổi hệ màu, tách kênh, tính Histogram và phân tích thống kê tự động."""
     model = model.lower()
     if model not in ("rgb", "cmy", "cmyk", "hsv"):
         raise HTTPException(status_code=400, detail=f"Mô hình màu không hợp lệ: {model}")
 
     t0 = time.perf_counter()
-    rgba, name = await _load_rgba_from_request(file, sample_name)
+    rgba, name, image_meta = await _load_rgba_with_meta_from_request(file, sample_name)
     height, width, _ = rgba.shape
 
     channels_raw = build_channel_images(rgba, model, view_mode)
@@ -156,6 +178,9 @@ async def api_convert(
     analysis = analyze_all_spaces(histograms)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
+    image_meta["validPixels"] = histograms["validPixels"]
+    image_meta["transparentPixels"] = histograms["transparentPixels"]
+
     return {
         "name": name,
         "width": width,
@@ -163,6 +188,7 @@ async def api_convert(
         "model": model,
         "viewMode": view_mode,
         "elapsedMs": elapsed_ms,
+        "imageMeta": image_meta,
         "originalImage": encode_rgba_to_base64_png(rgba),
         "channels": channels_out,
         "histograms": histograms,
@@ -172,6 +198,8 @@ async def api_convert(
 
 @app.post("/api/inspect-pixel")
 async def api_inspect_pixel(req: InspectPixelRequest):
+    """API Eyedropper: Soi 1 điểm ảnh qua 4 hệ màu, trả các bước thế số và bộ ngưỡng gợi ý."""
+    # Kẹp chặt giá trị màu về miền 8-bit hợp lệ [0, 255]
     r = max(0, min(255, req.r))
     g = max(0, min(255, req.g))
     b = max(0, min(255, req.b))
@@ -197,6 +225,7 @@ async def api_segment(
     hsv_bounds: str = Form(...),
     display_mode: str = Form("overlay"),
 ):
+    """API Tab 2: Phân đoạn song song RGB & HSV, tính chỉ số đánh giá (kèm GT nếu có) và dựng Diff Map."""
     try:
         rgb_b: Dict[str, int] = json.loads(rgb_bounds)
         hsv_b: Dict[str, float] = json.loads(hsv_bounds)
@@ -278,6 +307,7 @@ async def api_batch_compare(
     hsv_bounds: str = Form(...),
     display_mode: str = Form("binary"),
 ):
+    """API Tab 3: Chạy phân đoạn RGB vs HSV hàng loạt trên tập ảnh và xuất sẵn nội dung CSV."""
     try:
         rgb_b: Dict[str, int] = json.loads(rgb_bounds)
         hsv_b: Dict[str, float] = json.loads(hsv_bounds)

@@ -33,6 +33,7 @@ def segment_rgb(rgba: np.ndarray, bounds: Dict[str, int]) -> Dict:
     b = rgba[:, :, 2]
     valid = rgba[:, :, 3] > 0
 
+    # Kiểm tra đồng thời 3 khoảng [rMin..rMax], [gMin..gMax], [bMin..bMax] (hình hộp 3D) trên pixel hợp lệ
     cond = (
         valid
         & (r >= bounds["rMin"]) & (r <= bounds["rMax"])
@@ -70,6 +71,7 @@ def segment_hsv(rgba: np.ndarray, bounds: Dict[str, float]) -> Dict:
     v_lo = float(bounds["vMin"]) / 100.0
     v_hi = float(bounds["vMax"]) / 100.0
 
+    # Xử lý Hue vòng tròn: nếu hMin <= hMax là dải thẳng; nếu hMin > hMax (vùng màu đỏ) thì hợp hai đầu qua 0°/360°
     if h_min <= h_max:
         hue_cond = (h >= h_min) & (h <= h_max)
     else:
@@ -149,7 +151,7 @@ def render_segmentation_view(
         out[bg] = [24, 24, 28, 255]
         return out
 
-    # Chế độ phủ màu (Overlay)
+    # Chế độ phủ màu (Overlay): pha bán trong suốt 48% màu nhấn vào vùng chọn và làm dịu nền theo độ sáng Luma
     or_, og, ob = overlay_rgb
     r = rgba[:, :, 0].astype(np.float64)
     g = rgba[:, :, 1].astype(np.float64)

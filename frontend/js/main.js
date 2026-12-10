@@ -44,6 +44,11 @@ const state = {
 
 // --- Tham chiếu phần tử DOM ---
 const statusText = document.getElementById('statusText');
+const uploadProgressWrap = document.getElementById('uploadProgressWrap');
+const uploadProgressLabel = document.getElementById('uploadProgressLabel');
+const uploadProgressPct = document.getElementById('uploadProgressPct');
+const uploadProgressFill = document.getElementById('uploadProgressFill');
+const imageInfoGrid = document.getElementById('imageInfoGrid');
 const sampleSelect = document.getElementById('sampleSelect');
 const imageUploadInput = document.getElementById('imageUploadInput');
 const dropZone = document.getElementById('dropZone');
@@ -125,8 +130,96 @@ const histogramView = new HistogramView(
   document.getElementById('histogramTooltip')
 );
 
+let progressHideTimer = null;
+let progressCreepTimer = null;
+let currentProgress = 0;
+
 function setStatus(msg) {
   statusText.textContent = msg;
+}
+
+function _clearProgressTimers() {
+  if (progressHideTimer) {
+    clearTimeout(progressHideTimer);
+    progressHideTimer = null;
+  }
+  if (progressCreepTimer) {
+    clearInterval(progressCreepTimer);
+    progressCreepTimer = null;
+  }
+}
+
+// Cập nhật thanh tiến trình tải/xử lý ảnh (0%..100%)
+function setProgress(percent, label) {
+  _clearProgressTimers();
+  const pct = Math.max(0, Math.min(100, Math.round(percent)));
+  currentProgress = pct;
+  uploadProgressWrap.classList.remove('hidden');
+  uploadProgressWrap.setAttribute('aria-valuenow', String(pct));
+  uploadProgressLabel.textContent = label;
+  uploadProgressPct.textContent = `${pct}%`;
+  uploadProgressFill.style.width = `${pct}%`;
+}
+
+// Cho thanh tiến trình tự nhích mượt tới maxPct trong lúc chờ Python xử lý ảnh lớn
+function startProgressCreep(startPct, maxPct, label) {
+  setProgress(startPct, label);
+  progressCreepTimer = setInterval(() => {
+    if (currentProgress < maxPct) {
+      const step = Math.max(1, Math.round((maxPct - currentProgress) * 0.22));
+      currentProgress = Math.min(maxPct, currentProgress + step);
+      uploadProgressWrap.setAttribute('aria-valuenow', String(currentProgress));
+      uploadProgressPct.textContent = `${currentProgress}%`;
+      uploadProgressFill.style.width = `${currentProgress}%`;
+    }
+  }, 160);
+}
+
+// Ẩn ngay thanh tiến trình khi gặp lỗi
+function hideProgressNow() {
+  _clearProgressTimers();
+  uploadProgressWrap.classList.add('hidden');
+  uploadProgressFill.style.width = '0%';
+  currentProgress = 0;
+}
+
+// Hoàn tất thanh tiến trình ở 100% rồi tự ẩn sau 900ms
+function finishProgress(label = 'Hoàn tất xử lý ảnh!') {
+  setProgress(100, label);
+  progressHideTimer = setTimeout(() => {
+    uploadProgressWrap.classList.add('hidden');
+    uploadProgressFill.style.width = '0%';
+    currentProgress = 0;
+  }, 900);
+}
+
+// Kết xuất lưới thông tin kỹ thuật chi tiết của ảnh gốc (kích thước, độ sâu bit, định dạng, dung lượng, Alpha)
+function renderImageInfo(meta) {
+  if (!meta || !imageInfoGrid) return;
+  const transPct = meta.totalPixels > 0
+    ? ((meta.transparentPixels / meta.totalPixels) * 100).toFixed(1)
+    : '0.0';
+  let alphaText = 'Không có (100% đặc)';
+  if (meta.transparentPixels > 0) {
+    alphaText = `Có · ${meta.transparentPixels.toLocaleString('vi-VN')} px (${transPct}%) trong suốt`;
+  } else if (meta.hasAlphaChannel) {
+    alphaText = 'Có kênh Alpha (0 px trong suốt)';
+  }
+
+  const items = [
+    { key: 'Kích thước ảnh', val: `${meta.width} × ${meta.height} px (${meta.aspectRatio} · ${meta.megapixels} MP)` },
+    { key: 'Độ sâu bit', val: meta.bitDepthLabel },
+    { key: 'Định dạng & Hệ gốc', val: `${meta.format} · Mode ${meta.mode} (${meta.channels} kênh)` },
+    { key: 'Dung lượng tệp', val: meta.dpi ? `${meta.fileSizeLabel} · ${meta.dpi}` : meta.fileSizeLabel },
+    { key: 'Tổng điểm ảnh', val: `${meta.totalPixels.toLocaleString('vi-VN')} px` },
+    { key: 'Độ trong suốt (Alpha)', val: alphaText },
+  ];
+
+  imageInfoGrid.innerHTML = items
+    .map(
+      (it) => `<div class="image-info-item"><span class="image-info-key">${it.key}</span><span class="image-info-val">${it.val}</span></div>`
+    )
+    .join('');
 }
 
 // --- Chuyển đổi giữa các Tab ---
@@ -224,11 +317,14 @@ dropZone.addEventListener('drop', (e) => {
 originalCanvas.addEventListener('click', async (e) => {
   const px = readCanvasPixelAtEvent(originalCanvas, e);
   if (!px) return;
-  await inspectPixelAndShow(px);
+  await inspectPixelAndShow(px, true);
 });
 
-async function inspectPixelAndShow(px) {
+async function inspectPixelAndShow(px, showProgress = false) {
   eyedropperCoord.textContent = `x: ${px.x}, y: ${px.y}`;
+  if (showProgress) {
+    startProgressCreep(30, 80, `Đang soi điểm ảnh (${px.x}, ${px.y}) & thế số...`);
+  }
   try {
     const info = await apiInspectPixel(px);
     formulaView.updatePixel(info);
@@ -240,6 +336,7 @@ async function inspectPixelAndShow(px) {
       eyeCmy.textContent = '—';
       eyeCmyk.textContent = '—';
       eyeHsv.textContent = '—';
+      if (showProgress) finishProgress('Điểm ảnh trong suốt (Alpha = 0).');
       return;
     }
 
@@ -249,12 +346,20 @@ async function inspectPixelAndShow(px) {
     eyeCmy.textContent = `${info.cmy.c}%, ${info.cmy.m}%, ${info.cmy.y}%`;
     eyeCmyk.textContent = `${info.cmyk.c}, ${info.cmyk.m}, ${info.cmyk.y}, ${info.cmyk.k}% (TAC ${info.cmyk.tac}%)`;
     eyeHsv.textContent = `${info.hsv.h}°, ${info.hsv.s}%, ${info.hsv.v}%`;
+    if (showProgress) finishProgress(`Đã cập nhật thế số tại (${px.x}, ${px.y})!`);
   } catch (err) {
+    if (showProgress) hideProgressNow();
     setStatus(`Lỗi soi pixel: ${err.message}`);
   }
 }
 
 // --- Điều khiển Tab 2 (gọi Python /api/segment có debounce) ---
+const SEG_MODE_LABELS = {
+  binary: 'Binary Mask',
+  object: 'Áp Mask',
+  overlay: 'Overlay',
+};
+
 document.getElementById('segDisplayModeControl').addEventListener('click', (e) => {
   const btn = e.target.closest('.seg-btn');
   if (!btn) return;
@@ -262,7 +367,8 @@ document.getElementById('segDisplayModeControl').addEventListener('click', (e) =
   document.querySelectorAll('#segDisplayModeControl .seg-btn').forEach((b) =>
     b.classList.toggle('active', b === btn)
   );
-  runSegment();
+  const modeName = SEG_MODE_LABELS[state.segDisplayMode] || state.segDisplayMode;
+  runSegment(false, `Đang chuyển chế độ xem ${modeName}...`, `Đã chuyển sang ${modeName}!`);
 });
 
 segEyedropperBtn.addEventListener('click', () => {
@@ -276,6 +382,7 @@ segSourceCanvas.addEventListener('click', async (e) => {
   const px = readCanvasPixelAtEvent(segSourceCanvas, e);
   if (!px || px.a === 0) return;
   try {
+    startProgressCreep(15, 45, `Đang phân tích màu tại (${px.x}, ${px.y}) & gợi ý ngưỡng...`);
     const info = await apiInspectPixel(px);
     state.rgbBounds = info.suggestedThresholds.rgb;
     state.hsvBounds = info.suggestedThresholds.hsv;
@@ -286,8 +393,11 @@ segSourceCanvas.addEventListener('click', async (e) => {
     segEyedropperBtn.classList.remove('is-active');
     segPickHint.textContent = `Đã chọn tại (${px.x}, ${px.y})`;
     segPickHint.classList.remove('accent');
-    runSegment();
+    startProgressCreep(50, 88, 'Đang chạy phân đoạn RGB vs HSV theo màu vừa chọn...');
+    await runSegment(true);
+    finishProgress(`Đã chọn màu tại (${px.x}, ${px.y}) & phân đoạn xong!`);
   } catch (err) {
+    hideProgressNow();
     setStatus(`Lỗi gợi ý ngưỡng: ${err.message}`);
   }
 });
@@ -296,7 +406,7 @@ loadSampleGtBtn.addEventListener('click', () => {
   state.gtFile = null;
   state.gtSampleName = '02_shadow_highlights_gt.png';
   clearGtBtn.classList.remove('hidden');
-  runSegment();
+  runSegment(false, 'Đang nạp Ground Truth mẫu & tính IoU/Dice...', 'Đã đối chiếu Ground Truth mẫu!');
 });
 
 gtUploadInput.addEventListener('change', (e) => {
@@ -305,7 +415,7 @@ gtUploadInput.addEventListener('change', (e) => {
   state.gtFile = file;
   state.gtSampleName = null;
   clearGtBtn.classList.remove('hidden');
-  runSegment();
+  runSegment(false, `Đang tải Mask chuẩn (${file.name}) & chấm điểm...`, 'Đã đối chiếu Mask chuẩn (GT)!');
   e.target.value = '';
 });
 
@@ -313,9 +423,10 @@ clearGtBtn.addEventListener('click', () => {
   state.gtFile = null;
   state.gtSampleName = null;
   clearGtBtn.classList.add('hidden');
-  runSegment();
+  runSegment(false, 'Đang xóa Ground Truth & cập nhật phân đoạn...', 'Đã gỡ Ground Truth!');
 });
 
+// Gắn cặp thanh trượt Min/Max tuyến tính (R, G, B, S, V): tự động đẩy đầu kia để đảm bảo luôn có min <= max
 function bindLinearPair(minKey, maxKey, targetObj) {
   sliders[minKey].addEventListener('input', (e) => {
     const val = Number(e.target.value);
@@ -385,6 +496,7 @@ function updateSliderLabels() {
   updateBatchSummary();
 }
 
+// Debounce 110ms khi kéo thanh trượt để gom nhiều sự kiện liên tiếp thành 1 lần gọi /api/segment
 function scheduleSegment() {
   clearTimeout(state.segDebounce);
   state.segDebounce = setTimeout(() => runSegment(), 110);
@@ -443,6 +555,7 @@ document.getElementById('exportJsonBtn').addEventListener('click', () => {
   setStatus('Đã xuất báo cáo JSON.');
 });
 
+// Tạo Blob ngay trên trình duyệt để tải tệp báo cáo CSV / JSON về máy người dùng
 function downloadFile(content, filename, mime) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -465,9 +578,14 @@ function updateBatchSummary() {
 }
 
 // --- Điều phối gọi API ---
+// Khi nạp ảnh mới: chạy nối tiếp chuyển đổi (Tab 1) -> phân đoạn (Tab 2) -> tự soi pixel giữa ảnh
 async function refreshAllForNewImage() {
-  await runConvert();
-  await runSegment();
+  const srcName = state.activeFile ? state.activeFile.name : state.sampleName;
+  setProgress(15, `Đang tải & giải mã ${srcName}...`);
+  await runConvert(true);
+  startProgressCreep(68, 86, 'Đang chạy phân đoạn RGB vs HSV...');
+  await runSegment(true);
+  setProgress(90, 'Đang soi điểm ảnh trung tâm & thế số...');
   // Tự động kiểm tra điểm ảnh quả táo đỏ ở giữa để điền sẵn phần Thay số trực tiếp
   const cx = Math.floor(originalCanvas.width / 2);
   const cy = Math.floor(originalCanvas.height * 0.54);
@@ -476,10 +594,17 @@ async function refreshAllForNewImage() {
     const d = ctx.getImageData(cx, cy, 1, 1).data;
     await inspectPixelAndShow({ x: cx, y: cy, r: d[0], g: d[1], b: d[2], a: d[3] });
   }
+  finishProgress('Hoàn tất nạp & phân tích ảnh!');
 }
 
-async function runConvert() {
+// Gọi /api/convert và cập nhật ảnh gốc, lưới kênh màu, Histogram, bảng thống kê và 5 nhận xét
+async function runConvert(fromImageLoad = false) {
   try {
+    if (!fromImageLoad) {
+      startProgressCreep(22, 85, `Đang chuyển đổi mô hình ${state.model.toUpperCase()}...`);
+    } else {
+      startProgressCreep(25, 58, `Đang tách kênh ${state.model.toUpperCase()} & tính Histogram...`);
+    }
     setStatus(`Đang xử lý chuyển đổi ${state.model.toUpperCase()} trên Python Backend...`);
     const data = await apiConvert({
       file: state.activeFile,
@@ -488,12 +613,17 @@ async function runConvert() {
       viewMode: state.viewMode,
     });
 
+    if (fromImageLoad) {
+      setProgress(60, 'Đang vẽ ảnh gốc, kênh màu & biểu đồ Histogram...');
+    }
+
     state.histograms = data.histograms;
     state.analysis = data.analysis;
 
     await drawDataUrlToCanvas(originalCanvas, data.originalImage);
     await drawDataUrlToCanvas(segSourceCanvas, data.originalImage);
     renderBase64ChannelGrid(channelGrid, data.channels);
+    renderImageInfo(data.imageMeta);
 
     const titles = {
       rgb: 'Tách kênh mô hình RGB + Luma (BT.601)',
@@ -503,7 +633,8 @@ async function runConvert() {
     };
     channelsTitle.textContent = titles[state.model];
     channelTimingBadge.textContent = `${data.elapsedMs} ms (Python)`;
-    imageMetaBadge.textContent = `${data.name} · ${data.width}×${data.height} px`;
+    const bitShort = data.imageMeta ? ` · ${data.imageMeta.totalBitDepth}-bit ${data.imageMeta.format}` : '';
+    imageMetaBadge.textContent = `${data.name} · ${data.width}×${data.height} px${bitShort}`;
 
     const transText =
       data.histograms.transparentPixels > 0
@@ -515,13 +646,26 @@ async function runConvert() {
     renderStatsTable();
     renderInsights();
     setStatus(`Sẵn sàng: Python xử lý ${data.name} (${state.model.toUpperCase()}) trong ${data.elapsedMs} ms.`);
+    if (!fromImageLoad) {
+      finishProgress(`Đã chuyển đổi ${state.model.toUpperCase()} xong!`);
+    }
   } catch (err) {
+    hideProgressNow();
     setStatus(`Lỗi /api/convert: ${err.message}`);
   }
 }
 
-async function runSegment() {
+// Gọi /api/segment và cập nhật 3 ảnh kết quả (RGB, HSV, Diff Map) cùng các ô chỉ số so sánh
+async function runSegment(
+  fromParent = false,
+  progressLabel = 'Đang chạy phân đoạn RGB vs HSV trên Python...',
+  doneLabel = 'Hoàn tất phân đoạn RGB vs HSV!'
+) {
   try {
+    if (!fromParent) {
+      startProgressCreep(20, 85, progressLabel);
+      setStatus(progressLabel);
+    }
     const data = await apiSegment({
       file: state.activeFile,
       sampleName: state.sampleName,
@@ -560,16 +704,24 @@ async function runSegment() {
         (t) => `<div class="metric-tile"><span>${t.label}</span><strong class="${t.accent ? 'accent' : ''}">${t.value}</strong></div>`
       )
       .join('');
+
+    if (!fromParent) {
+      setStatus(`Sẵn sàng: ${doneLabel} (RGB ${m.rgb.elapsedMs.toFixed(1)} ms · HSV ${m.hsv.elapsedMs.toFixed(1)} ms).`);
+      finishProgress(doneLabel);
+    }
   } catch (err) {
+    if (!fromParent) hideProgressNow();
     setStatus(`Lỗi /api/segment: ${err.message}`);
   }
 }
 
+// Gọi /api/batch-compare và dựng bảng số liệu + ma trận 4 cột cho toàn bộ tập ảnh
 async function runBatchCompare(useSamples) {
   try {
     batchProgressBadge.textContent = 'Đang chạy trên Python...';
     batchProgressBadge.classList.add('accent');
     setStatus('Đang gửi tập ảnh lên Python /api/batch-compare...');
+    startProgressCreep(15, 88, useSamples ? 'Đang chạy so sánh 5 ảnh mẫu trên Python...' : 'Đang chạy so sánh tập ảnh tải lên...');
 
     const data = await apiBatchCompare({
       files: useSamples ? null : state.batchFiles,
@@ -624,7 +776,9 @@ async function runBatchCompare(useSamples) {
     batchProgressBadge.textContent = `Hoàn tất ${data.count} ảnh`;
     batchProgressBadge.classList.remove('accent');
     setStatus(`Đã hoàn tất so sánh tập ${data.count} ảnh trên Python Backend.`);
+    finishProgress(`Hoàn tất so sánh ${data.count} ảnh!`);
   } catch (err) {
+    hideProgressNow();
     batchProgressBadge.textContent = 'Lỗi';
     batchProgressBadge.classList.remove('accent');
     setStatus(`Lỗi /api/batch-compare: ${err.message}`);

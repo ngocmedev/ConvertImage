@@ -30,6 +30,7 @@ from backend.core.evaluation import (
 
 
 def test_pure_red_conversions():
+    """Kiểm tra chuyển đổi màu đỏ thuần (255, 0, 0) sang CMYK và HSV."""
     cmyk = rgb_to_cmyk_scalar(255, 0, 0)
     assert cmyk["c"] == pytest.approx(0.0, abs=1e-4)
     assert cmyk["m"] == pytest.approx(1.0, abs=1e-4)
@@ -43,6 +44,7 @@ def test_pure_red_conversions():
 
 
 def test_pure_black_no_div_by_zero():
+    """Kiểm tra trường hợp biên màu đen thuần (K = 1) không chia cho 0 và không sinh NaN."""
     cmyk = rgb_to_cmyk_scalar(0, 0, 0)
     assert not any(math.isnan(v) for v in cmyk.values())
     assert (cmyk["c"], cmyk["m"], cmyk["y"], cmyk["k"]) == (0.0, 0.0, 0.0, 1.0)
@@ -58,6 +60,7 @@ def test_pure_black_no_div_by_zero():
 
 
 def test_negative_modulo_hue_255_0_128():
+    """Kiểm tra nhánh Hue có hiệu (G' - B') âm vẫn chuẩn hóa đúng vào [0°, 360°)."""
     hsv = rgb_to_hsv_scalar(255, 0, 128)
     assert 0.0 <= hsv["h"] < 360.0
     assert hsv["h"] == pytest.approx(329.88, abs=0.25)
@@ -70,6 +73,7 @@ def test_negative_modulo_hue_255_0_128():
 
 
 def test_hsv_rgb_roundtrip_and_luma():
+    """Kiểm tra chuyển đổi khứ hồi RGB -> HSV -> RGB và các giá trị biên Luma, CMY."""
     assert rgb_to_luma_scalar(255, 255, 255) == 255
     assert rgb_to_luma_scalar(0, 0, 0) == 0
     assert rgb_to_cmy_scalar(255, 255, 255) == {"c": 0.0, "m": 0.0, "y": 0.0}
@@ -83,6 +87,7 @@ def test_hsv_rgb_roundtrip_and_luma():
 
 
 def test_inspect_pixel_detailed_formula_steps():
+    """Kiểm tra hàm soi chi tiết điểm ảnh trả đúng mã Hex, nhánh Hue và cờ biên đen CMYK."""
     info = inspect_pixel_detailed(225, 32, 38)
     assert info["hex"] == "#E12026"
     assert info["hsv"]["hue_branch"] == "Cmax == R'"
@@ -90,6 +95,7 @@ def test_inspect_pixel_detailed_formula_steps():
 
 
 def test_transparent_pixels_excluded_from_histogram_and_stats():
+    """Xác minh các pixel trong suốt (alpha = 0) bị loại trừ hoàn toàn khỏi Histogram và thống kê."""
     rgba = np.array(
         [
             [[255, 0, 0, 255], [255, 0, 0, 255]],
@@ -110,6 +116,7 @@ def test_transparent_pixels_excluded_from_histogram_and_stats():
 
 
 def test_channel_stats_cdf_median_and_entropy():
+    """Xác minh tính Min, Max, Mean, Median (CDF), StdDev và Shannon Entropy từ mảng bin."""
     bins = [0] * 256
     bins[100] = 50
     bins[200] = 50
@@ -123,6 +130,7 @@ def test_channel_stats_cdf_median_and_entropy():
 
 
 def test_circular_hue_wrap_around_red():
+    """Kiểm tra phân đoạn HSV với dải Hue vòng tròn qua mốc 0°/360° (vùng màu đỏ)."""
     assert is_hue_in_range(355, 345, 15) is True
     assert is_hue_in_range(5, 345, 15) is True
     assert is_hue_in_range(180, 345, 15) is False
@@ -141,6 +149,7 @@ def test_circular_hue_wrap_around_red():
 
 
 def test_brightness_drop_40_percent_hsv_vs_rgb():
+    """Chứng minh khi giảm 40% độ sáng, RGB mất đối tượng còn HSV vẫn giữ nguyên nhờ tách kênh V."""
     normal = np.full((10, 10, 4), [220, 30, 35, 255], dtype=np.uint8)
     darker = np.full((10, 10, 4), [int(220 * 0.6), int(30 * 0.6), int(35 * 0.6), 255], dtype=np.uint8)
 
@@ -154,6 +163,7 @@ def test_brightness_drop_40_percent_hsv_vs_rgb():
 
 
 def test_evaluation_metrics():
+    """Kiểm tra Cross-IoU, GT IoU, Dice, Precision, Recall và tỉ lệ nhiễu rời rạc 8 hướng."""
     mask_a = np.array([[255, 255, 0], [255, 0, 0], [0, 0, 255]], dtype=np.uint8)
     mask_b = np.array([[255, 255, 0], [255, 255, 0], [0, 0, 0]], dtype=np.uint8)
 
