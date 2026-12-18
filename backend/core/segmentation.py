@@ -1,5 +1,4 @@
 """
-segmentation.py
 Phân đoạn theo ngưỡng màu thủ công trong không gian RGB (ngưỡng hình hộp)
 và HSV (hỗ trợ vòng tròn Hue quay vòng qua mốc 0°/360°).
 Không sử dụng cv2.inRange. Pixel trong suốt (alpha == 0) luôn ánh xạ về 0.
@@ -93,7 +92,7 @@ def segment_hsv(rgba: np.ndarray, bounds: Dict[str, float]) -> Dict:
         "elapsedMs": elapsed_ms,
     }
 
-
+# Tri thức về dải ngưỡng đối tượng
 def suggest_thresholds_from_color(
     r: int, g: int, b: int, rgb_tol: int = 48, h_tol: int = 18, s_tol: int = 38, v_tol: int = 45
 ) -> Dict:

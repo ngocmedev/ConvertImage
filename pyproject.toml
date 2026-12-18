@@ -1,0 +1,15 @@
+[project]
+name = "color-studio"
+version = "1.0.0"
+description = "Color Studio — Chuyển đổi, Phân tích & Phân đoạn ảnh màu (RGB · CMY · CMYK · HSV)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110.0",
+    "pillow>=10.0.0",
+    "numpy>=1.26.0",
+    "python-multipart>=0.0.9",
+]
+
+[tool.vercel]
+entrypoint = "backend.app:app"
+

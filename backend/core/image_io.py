@@ -1,5 +1,4 @@
 """
-image_io.py
 Giới hạn nghiêm ngặt phạm vi dùng Pillow:
 1. Giải mã bytes ảnh tải lên / đường dẫn tệp thành mảng NumPy RGBA uint8 thô (H, W, 4).
 2. Mã hóa mảng NumPy RGBA uint8 thô thành chuỗi PNG Base64 data URI để truyền qua JSON.
@@ -45,7 +44,7 @@ def _describe_bit_depth(mode: str, channels: int) -> Tuple[int, int, str]:
         return table[mode]
     return 8, 8 * max(1, channels), f"8-bit/kênh · {8 * max(1, channels)}-bit ({mode})"
 
-
+# Tiếp nhận ảnh & Đọc thông tin kỹ thuật (Metadata)
 def _extract_image_meta(img: Image.Image, file_size_bytes: int) -> Dict:
     """Trích xuất thông tin kỹ thuật chi tiết của ảnh gốc (kích thước, độ sâu bit, định dạng, dung lượng, tỉ lệ)."""
     width, height = img.size

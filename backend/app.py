@@ -108,7 +108,7 @@ def _resolve_sample_path(sample_name: str) -> Path:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy ảnh mẫu: {safe_name}")
     return path
 
-
+# Tiếp nhận ảnh & Đọc thông tin kỹ thuật (Metadata)
 async def _load_rgba_with_meta_from_request(
     file: Optional[UploadFile], sample_name: Optional[str]
 ):
@@ -146,7 +146,7 @@ class InspectPixelRequest(BaseModel):
     x: Optional[int] = None
     y: Optional[int] = None
 
-
+# Chuyển đổi 4 hệ màu & Tách kênh
 @app.post("/api/convert")
 async def api_convert(
     file: Optional[UploadFile] = File(None),
@@ -194,7 +194,7 @@ async def api_convert(
         "histograms": histograms,
         "analysis": analysis,
     }
-
+#...
 
 @app.post("/api/inspect-pixel")
 async def api_inspect_pixel(req: InspectPixelRequest):

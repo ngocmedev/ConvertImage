@@ -8,7 +8,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-
+# Chuyển đổi 4 hệ màu & Tách kênh
 def rgb_to_luma_array(r: np.ndarray, g: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Độ sáng Luma chuẩn ITU-R BT.601: Y = round(0.299R + 0.587G + 0.114B)."""
     # Trọng số 0.587 lớn nhất vì mắt người nhạy cảm nhất với màu xanh lá, kế đến đỏ (0.299) và xanh dương (0.114)

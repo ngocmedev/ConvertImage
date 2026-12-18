@@ -1,5 +1,4 @@
 """
-evaluation.py
 Đánh giá định lượng kết quả phân đoạn & tạo bản đồ sai khác (Diff Map):
 - Tỉ lệ Foreground (%)
 - Cross-IoU (so khớp giữa RGB và HSV)

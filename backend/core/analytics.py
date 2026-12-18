@@ -1,5 +1,4 @@
 """
-analytics.py
 Phân tích thống kê từng kênh màu trực tiếp từ các bin của Histogram với độ phức tạp O(K):
 Min, Max, Mean, Median (qua CDF), Độ lệch chuẩn (StdDev), Shannon Entropy,
 cùng các nhận định tự động về Phơi sáng, Tông màu chủ đạo, Độ tương phản, Ám màu và CMYK TAC.
